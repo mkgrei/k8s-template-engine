@@ -1,0 +1,32 @@
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: {{ config.spec.name }}
+  namespace: {{ config.spec.namespace }}
+  labels:
+    app: {{ config.spec.name }}
+    {% for key, value in config.spec.labels.items() %}
+    {{ key }}: {{ value }}
+    {% endfor %}
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ config.spec.name }}
+  updatePolicy:
+    updateMode: {{ config.scalability.vertical_pod_autoscaler.update_mode }}
+  {% if config.scalability.vertical_pod_autoscaler.min_allowed or config.scalability.vertical_pod_autoscaler.max_allowed %}
+  resourcePolicy:
+    containerPolicies:
+      - containerName: {{ config.spec.name }}
+        {% if config.scalability.vertical_pod_autoscaler.min_allowed %}
+        minAllowed:
+          cpu: {{ config.scalability.vertical_pod_autoscaler.min_allowed.cpu }}
+          memory: {{ config.scalability.vertical_pod_autoscaler.min_allowed.memory }}
+        {% endif %}
+        {% if config.scalability.vertical_pod_autoscaler.max_allowed %}
+        maxAllowed:
+          cpu: {{ config.scalability.vertical_pod_autoscaler.max_allowed.cpu }}
+          memory: {{ config.scalability.vertical_pod_autoscaler.max_allowed.memory }}
+        {% endif %}
+  {% endif %}

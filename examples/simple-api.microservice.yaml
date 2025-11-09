@@ -1,0 +1,135 @@
+apiVersion: k8s-template-engine.io/v1
+kind: MicroserviceConfig
+
+# Core microservice specification
+spec:
+  name: simple-api
+  namespace: default
+  image: myregistry.io/simple-api:1.0.0
+  imagePullPolicy: IfNotPresent
+
+  # Container ports
+  ports:
+    - name: http
+      containerPort: 8080
+      protocol: TCP
+
+  # Environment variables
+  env:
+    - name: LOG_LEVEL
+      value: "info"
+    - name: PORT
+      value: "8080"
+
+  # Resource requirements
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+  # Health checks
+  livenessProbe:
+    enabled: true
+    path: /health
+    port: 8080
+    initialDelaySeconds: 30
+    periodSeconds: 10
+
+  readinessProbe:
+    enabled: true
+    path: /ready
+    port: 8080
+    initialDelaySeconds: 10
+    periodSeconds: 5
+
+  # Service configuration
+  service:
+    enabled: true
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 80
+        targetPort: 8080
+        protocol: TCP
+
+  # Monitoring
+  monitoring:
+    enabled: true
+    prometheusScape: true
+    metricsPath: /metrics
+    metricsPort: 8080
+
+# High Availability configuration
+ha:
+  replicas: 3
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  antiAffinity: true
+  topologySpread: true
+  topologySpreadMaxSkew: 1
+
+# Scalability configuration
+scalability:
+  horizontalPodAutoscaler:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCpuUtilization: 70
+    targetMemoryUtilization: 80
+    scaleDownStabilizationSeconds: 300
+
+  verticalPodAutoscaler:
+    enabled: false
+
+# Environment-specific overrides
+environments:
+  - name: dev
+    overrides:
+      replicas: 1
+      ha:
+        replicas: 1
+        podDisruptionBudget:
+          enabled: false
+        antiAffinity: false
+      scalability:
+        horizontalPodAutoscaler:
+          enabled: false
+      env:
+        - name: LOG_LEVEL
+          value: "debug"
+        - name: ENV
+          value: "development"
+
+  - name: staging
+    overrides:
+      replicas: 2
+      image: myregistry.io/simple-api:1.0.0-rc
+      ha:
+        replicas: 2
+      scalability:
+        horizontalPodAutoscaler:
+          minReplicas: 2
+          maxReplicas: 5
+      env:
+        - name: ENV
+          value: "staging"
+
+  - name: prod
+    overrides:
+      image: myregistry.io/simple-api:1.0.0
+      resources:
+        requests:
+          cpu: 200m
+          memory: 256Mi
+        limits:
+          cpu: 1000m
+          memory: 1Gi
+      env:
+        - name: LOG_LEVEL
+          value: "warn"
+        - name: ENV
+          value: "production"

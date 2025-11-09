@@ -1,0 +1,30 @@
+{
+  "mcpServers": {
+    "k8s-template-engine": {
+      "command": "k8s-template-mcp",
+      "description": "Kubernetes template engine for microservices with HA and scalability support",
+      "tools": [
+        {
+          "name": "generate_k8s_manifests",
+          "description": "Generate Kubernetes manifests from microservice configuration"
+        },
+        {
+          "name": "validate_k8s_config",
+          "description": "Validate microservice configuration schema"
+        },
+        {
+          "name": "list_environments",
+          "description": "List available environments in configuration"
+        },
+        {
+          "name": "export_json_schema",
+          "description": "Export JSON Schema for IDE support"
+        },
+        {
+          "name": "get_config_info",
+          "description": "Get detailed configuration information"
+        }
+      ]
+    }
+  }
+}

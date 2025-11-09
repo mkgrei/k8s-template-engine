@@ -1,0 +1,47 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ config.spec.name }}
+  namespace: {{ config.spec.namespace }}
+  labels:
+    app: {{ config.spec.name }}
+    {% for key, value in config.spec.labels.items() %}
+    {{ key }}: {{ value }}
+    {% endfor %}
+  annotations:
+    {% for key, value in config.spec.ingress.annotations.items() %}
+    {{ key }}: "{{ value }}"
+    {% endfor %}
+spec:
+  {% if config.spec.ingress.class_name %}
+  ingressClassName: {{ config.spec.ingress.class_name }}
+  {% endif %}
+  {% if config.spec.ingress.tls.enabled %}
+  tls:
+    - hosts:
+      {% for host in config.spec.ingress.tls.hosts %}
+        - {{ host }}
+      {% endfor %}
+      {% if config.spec.ingress.tls.secret_name %}
+      secretName: {{ config.spec.ingress.tls.secret_name }}
+      {% endif %}
+  {% endif %}
+  rules:
+  {% for rule in config.spec.ingress.rules %}
+    - host: {{ rule.host }}
+      http:
+        paths:
+        {% for path in rule.paths %}
+          - path: {{ path.path }}
+            pathType: {{ path.path_type }}
+            backend:
+              service:
+                name: {{ path.service_name or config.spec.name }}
+                port:
+                  {% if path.service_port is number %}
+                  number: {{ path.service_port }}
+                  {% else %}
+                  name: {{ path.service_port }}
+                  {% endif %}
+        {% endfor %}
+  {% endfor %}

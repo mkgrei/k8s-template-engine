@@ -1,0 +1,63 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ config.spec.name }}
+  namespace: {{ config.spec.namespace }}
+  labels:
+    app: {{ config.spec.name }}
+    {% for key, value in config.spec.labels.items() %}
+    {{ key }}: {{ value }}
+    {% endfor %}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ config.spec.name }}
+  minReplicas: {{ config.scalability.horizontal_pod_autoscaler.min_replicas }}
+  maxReplicas: {{ config.scalability.horizontal_pod_autoscaler.max_replicas }}
+  metrics:
+  {% if config.scalability.horizontal_pod_autoscaler.target_cpu_utilization %}
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ config.scalability.horizontal_pod_autoscaler.target_cpu_utilization }}
+  {% endif %}
+  {% if config.scalability.horizontal_pod_autoscaler.target_memory_utilization %}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ config.scalability.horizontal_pod_autoscaler.target_memory_utilization }}
+  {% endif %}
+  {% for metric in config.scalability.horizontal_pod_autoscaler.custom_metrics %}
+    - type: {{ metric.type }}
+      {{ metric.type | lower }}:
+        {% if metric.type == "Resource" %}
+        name: {{ metric.name }}
+        target:
+          type: {{ metric.target_type }}
+          {% if metric.target_type == "Utilization" %}
+          averageUtilization: {{ metric.target_value }}
+          {% elif metric.target_type == "AverageValue" %}
+          averageValue: {{ metric.target_value }}
+          {% else %}
+          value: {{ metric.target_value }}
+          {% endif %}
+        {% else %}
+        metric:
+          name: {{ metric.name }}
+        target:
+          type: {{ metric.target_type }}
+          {% if metric.target_type == "AverageValue" %}
+          averageValue: {{ metric.target_value }}
+          {% else %}
+          value: {{ metric.target_value }}
+          {% endif %}
+        {% endif %}
+  {% endfor %}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: {{ config.scalability.horizontal_pod_autoscaler.scale_down_stabilization_seconds }}

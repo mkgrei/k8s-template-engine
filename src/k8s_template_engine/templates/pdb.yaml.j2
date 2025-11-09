@@ -1,0 +1,20 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ config.spec.name }}
+  namespace: {{ config.spec.namespace }}
+  labels:
+    app: {{ config.spec.name }}
+    {% for key, value in config.spec.labels.items() %}
+    {{ key }}: {{ value }}
+    {% endfor %}
+spec:
+  selector:
+    matchLabels:
+      app: {{ config.spec.name }}
+  {% if config.ha.pod_disruption_budget.min_available is not none %}
+  minAvailable: {{ config.ha.pod_disruption_budget.min_available }}
+  {% endif %}
+  {% if config.ha.pod_disruption_budget.max_unavailable is not none %}
+  maxUnavailable: {{ config.ha.pod_disruption_budget.max_unavailable }}
+  {% endif %}

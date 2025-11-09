@@ -1,0 +1,199 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ config.spec.name }}
+  namespace: {{ config.spec.namespace }}
+  labels:
+    app: {{ config.spec.name }}
+    version: v1
+    {% for key, value in config.spec.labels.items() %}
+    {{ key }}: {{ value }}
+    {% endfor %}
+  annotations:
+    {% for key, value in config.spec.annotations.items() %}
+    {{ key }}: "{{ value }}"
+    {% endfor %}
+spec:
+  replicas: {{ config.ha.replicas }}
+  selector:
+    matchLabels:
+      app: {{ config.spec.name }}
+  template:
+    metadata:
+      labels:
+        app: {{ config.spec.name }}
+        version: v1
+        {% for key, value in config.spec.labels.items() %}
+        {{ key }}: {{ value }}
+        {% endfor %}
+      annotations:
+        {% if config.spec.service_mesh.enabled and config.spec.service_mesh.inject_sidecar %}
+        sidecar.istio.io/inject: "true"
+        {% endif %}
+        {% if config.spec.monitoring.enabled and config.spec.monitoring.prometheus_scrape %}
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "{{ config.spec.monitoring.metrics_path }}"
+        prometheus.io/port: "{{ config.spec.monitoring.metrics_port }}"
+        {% endif %}
+        {% for key, value in config.spec.annotations.items() %}
+        {{ key }}: "{{ value }}"
+        {% endfor %}
+    spec:
+      {% if config.spec.image_pull_secrets %}
+      imagePullSecrets:
+      {% for secret in config.spec.image_pull_secrets %}
+        - name: {{ secret }}
+      {% endfor %}
+      {% endif %}
+      securityContext:
+        runAsNonRoot: {{ config.spec.security_context.run_as_non_root | lower }}
+        {% if config.spec.security_context.run_as_user %}
+        runAsUser: {{ config.spec.security_context.run_as_user }}
+        {% endif %}
+        {% if config.spec.security_context.run_as_group %}
+        runAsGroup: {{ config.spec.security_context.run_as_group }}
+        {% endif %}
+        {% if config.spec.security_context.fs_group %}
+        fsGroup: {{ config.spec.security_context.fs_group }}
+        {% endif %}
+      {% if config.ha.anti_affinity %}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: {{ config.spec.name }}
+                topologyKey: kubernetes.io/hostname
+      {% endif %}
+      {% if config.ha.topology_spread %}
+      topologySpreadConstraints:
+        - maxSkew: {{ config.ha.topology_spread_max_skew }}
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: {{ config.spec.name }}
+        - maxSkew: {{ config.ha.topology_spread_max_skew }}
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: {{ config.spec.name }}
+      {% endif %}
+      containers:
+        - name: {{ config.spec.name }}
+          image: {{ config.spec.image }}
+          imagePullPolicy: {{ config.spec.image_pull_policy }}
+          {% if config.spec.command %}
+          command:
+          {% for cmd in config.spec.command %}
+            - {{ cmd }}
+          {% endfor %}
+          {% endif %}
+          {% if config.spec.args %}
+          args:
+          {% for arg in config.spec.args %}
+            - {{ arg }}
+          {% endfor %}
+          {% endif %}
+          ports:
+          {% for port in config.spec.ports %}
+            - name: {{ port.name }}
+              containerPort: {{ port.container_port }}
+              protocol: {{ port.protocol }}
+          {% endfor %}
+          env:
+          {% for env in config.spec.env %}
+            - name: {{ env.name }}
+              {% if env.value is not none %}
+              value: "{{ env.value }}"
+              {% elif env.value_from %}
+              valueFrom:
+                {{ env.value_from | tojson }}
+              {% endif %}
+          {% endfor %}
+          {% if config.spec.env_from_config_maps %}
+          envFrom:
+          {% for cm in config.spec.env_from_config_maps %}
+            - configMapRef:
+                name: {{ cm.name }}
+                optional: {{ cm.optional | lower }}
+          {% endfor %}
+          {% for secret in config.spec.env_from_secrets %}
+            - secretRef:
+                name: {{ secret.name }}
+                optional: {{ secret.optional | lower }}
+          {% endfor %}
+          {% endif %}
+          resources:
+            requests:
+              cpu: {{ config.spec.resources.requests.cpu }}
+              memory: {{ config.spec.resources.requests.memory }}
+            limits:
+              cpu: {{ config.spec.resources.limits.cpu }}
+              memory: {{ config.spec.resources.limits.memory }}
+          {% if config.spec.liveness_probe.enabled %}
+          livenessProbe:
+            httpGet:
+              path: {{ config.spec.liveness_probe.path }}
+              port: {{ config.spec.liveness_probe.port }}
+            initialDelaySeconds: {{ config.spec.liveness_probe.initial_delay_seconds }}
+            periodSeconds: {{ config.spec.liveness_probe.period_seconds }}
+            timeoutSeconds: {{ config.spec.liveness_probe.timeout_seconds }}
+            failureThreshold: {{ config.spec.liveness_probe.failure_threshold }}
+          {% endif %}
+          {% if config.spec.readiness_probe.enabled %}
+          readinessProbe:
+            httpGet:
+              path: {{ config.spec.readiness_probe.path }}
+              port: {{ config.spec.readiness_probe.port }}
+            initialDelaySeconds: {{ config.spec.readiness_probe.initial_delay_seconds }}
+            periodSeconds: {{ config.spec.readiness_probe.period_seconds }}
+            timeoutSeconds: {{ config.spec.readiness_probe.timeout_seconds }}
+            failureThreshold: {{ config.spec.readiness_probe.failure_threshold }}
+          {% endif %}
+          {% if config.spec.startup_probe.enabled %}
+          startupProbe:
+            httpGet:
+              path: {{ config.spec.startup_probe.path }}
+              port: {{ config.spec.startup_probe.port }}
+            initialDelaySeconds: {{ config.spec.startup_probe.initial_delay_seconds }}
+            periodSeconds: {{ config.spec.startup_probe.period_seconds }}
+            timeoutSeconds: {{ config.spec.startup_probe.timeout_seconds }}
+            failureThreshold: {{ config.spec.startup_probe.failure_threshold }}
+          {% endif %}
+          {% if config.spec.volume_mounts %}
+          volumeMounts:
+          {% for mount in config.spec.volume_mounts %}
+            - name: {{ mount.name }}
+              mountPath: {{ mount.mount_path }}
+              {% if mount.sub_path %}
+              subPath: {{ mount.sub_path }}
+              {% endif %}
+              readOnly: {{ mount.read_only | lower }}
+          {% endfor %}
+          {% endif %}
+          securityContext:
+            readOnlyRootFilesystem: {{ config.spec.security_context.read_only_root_filesystem | lower }}
+            allowPrivilegeEscalation: {{ config.spec.security_context.allow_privilege_escalation | lower }}
+            capabilities:
+              drop:
+              {% for cap in config.spec.security_context.capabilities_drop %}
+                - {{ cap }}
+              {% endfor %}
+              {% if config.spec.security_context.capabilities_add %}
+              add:
+              {% for cap in config.spec.security_context.capabilities_add %}
+                - {{ cap }}
+              {% endfor %}
+              {% endif %}
+      {% if config.spec.volumes %}
+      volumes:
+      {% for volume in config.spec.volumes %}
+        - name: {{ volume.name }}
+          {{ volume.type }}:
+            {{ volume.source | tojson | indent(12) }}
+      {% endfor %}
+      {% endif %}

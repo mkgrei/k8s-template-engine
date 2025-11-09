@@ -1,0 +1,33 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ config.spec.name }}
+  namespace: {{ config.spec.namespace }}
+  labels:
+    app: {{ config.spec.name }}
+    {% for key, value in config.spec.labels.items() %}
+    {{ key }}: {{ value }}
+    {% endfor %}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ config.spec.name }}
+  policyTypes:
+  {% if config.spec.network_policy.ingress_rules %}
+    - Ingress
+  {% endif %}
+  {% if config.spec.network_policy.egress_rules %}
+    - Egress
+  {% endif %}
+  {% if config.spec.network_policy.ingress_rules %}
+  ingress:
+  {% for rule in config.spec.network_policy.ingress_rules %}
+    - {{ rule | tojson | indent(6) }}
+  {% endfor %}
+  {% endif %}
+  {% if config.spec.network_policy.egress_rules %}
+  egress:
+  {% for rule in config.spec.network_policy.egress_rules %}
+    - {{ rule | tojson | indent(6) }}
+  {% endfor %}
+  {% endif %}

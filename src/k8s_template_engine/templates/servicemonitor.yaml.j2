@@ -1,0 +1,18 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ config.spec.name }}
+  namespace: {{ config.spec.namespace }}
+  labels:
+    app: {{ config.spec.name }}
+    {% for key, value in config.spec.labels.items() %}
+    {{ key }}: {{ value }}
+    {% endfor %}
+spec:
+  selector:
+    matchLabels:
+      app: {{ config.spec.name }}
+  endpoints:
+    - port: {{ config.spec.monitoring.metrics_port }}
+      path: {{ config.spec.monitoring.metrics_path }}
+      interval: 30s

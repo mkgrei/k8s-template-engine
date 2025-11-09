@@ -1,0 +1,306 @@
+apiVersion: k8s-template-engine.io/v1
+kind: MicroserviceConfig
+
+spec:
+  name: advanced-api
+  namespace: production
+  image: myregistry.io/advanced-api:2.0.0
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets:
+    - registry-credentials
+
+  ports:
+    - name: http
+      containerPort: 8080
+      protocol: TCP
+    - name: grpc
+      containerPort: 9090
+      protocol: TCP
+
+  env:
+    - name: LOG_LEVEL
+      value: "info"
+    - name: DATABASE_URL
+      valueFrom:
+        secretKeyRef:
+          name: db-credentials
+          key: url
+
+  envFromConfigMaps:
+    - name: app-config
+      optional: false
+
+  envFromSecrets:
+    - name: api-secrets
+      optional: false
+
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+
+  livenessProbe:
+    enabled: true
+    path: /health/live
+    port: 8080
+    initialDelaySeconds: 45
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+  readinessProbe:
+    enabled: true
+    path: /health/ready
+    port: 8080
+    initialDelaySeconds: 15
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+  startupProbe:
+    enabled: true
+    path: /health/startup
+    port: 8080
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 30
+
+  volumeMounts:
+    - name: config
+      mountPath: /etc/config
+      readOnly: true
+    - name: cache
+      mountPath: /var/cache
+      readOnly: false
+
+  volumes:
+    - name: config
+      type: configMap
+      source:
+        name: advanced-api-config
+    - name: cache
+      type: emptyDir
+      source:
+        sizeLimit: 1Gi
+
+  labels:
+    team: platform
+    tier: backend
+    version: v2
+
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8080"
+
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilitiesDrop:
+      - ALL
+
+  service:
+    enabled: true
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 80
+        targetPort: 8080
+        protocol: TCP
+      - name: grpc
+        port: 9090
+        targetPort: 9090
+        protocol: TCP
+    annotations:
+      service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+
+  ingress:
+    enabled: true
+    className: nginx
+    annotations:
+      cert-manager.io/cluster-issuer: "letsencrypt-prod"
+      nginx.ingress.kubernetes.io/rate-limit: "100"
+      nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    rules:
+      - host: api.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+            servicePort: 80
+      - host: api-v2.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+            servicePort: 80
+    tls:
+      enabled: true
+      secretName: api-tls-cert
+      hosts:
+        - api.example.com
+        - api-v2.example.com
+
+  networkPolicy:
+    enabled: true
+    ingressRules:
+      - from:
+          - namespaceSelector:
+              matchLabels:
+                name: ingress-nginx
+          - podSelector:
+              matchLabels:
+                app: frontend
+        ports:
+          - protocol: TCP
+            port: 8080
+    egressRules:
+      - to:
+          - namespaceSelector:
+              matchLabels:
+                name: data
+        ports:
+          - protocol: TCP
+            port: 5432
+      - to:
+          - podSelector: {}
+        ports:
+          - protocol: TCP
+            port: 53
+          - protocol: UDP
+            port: 53
+
+  serviceMesh:
+    enabled: true
+    injectSidecar: true
+    virtualService: true
+    destinationRule: true
+    trafficPolicy:
+      connectionPool:
+        tcp:
+          maxConnections: 100
+        http:
+          http1MaxPendingRequests: 50
+          http2MaxRequests: 100
+      outlierDetection:
+        consecutiveErrors: 5
+        interval: 30s
+        baseEjectionTime: 30s
+
+  monitoring:
+    enabled: true
+    prometheusScape: true
+    metricsPath: /metrics
+    metricsPort: 8080
+    serviceMonitor: true
+
+ha:
+  replicas: 5
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 3
+  antiAffinity: true
+  topologySpread: true
+  topologySpreadMaxSkew: 1
+
+scalability:
+  horizontalPodAutoscaler:
+    enabled: true
+    minReplicas: 5
+    maxReplicas: 50
+    targetCpuUtilization: 70
+    targetMemoryUtilization: 80
+    customMetrics:
+      - type: Pods
+        name: http_requests_per_second
+        targetType: AverageValue
+        targetValue: "1000"
+    scaleDownStabilizationSeconds: 600
+
+  verticalPodAutoscaler:
+    enabled: true
+    updateMode: Auto
+    minAllowed:
+      cpu: 200m
+      memory: 256Mi
+    maxAllowed:
+      cpu: 4000m
+      memory: 4Gi
+
+environments:
+  - name: dev
+    overrides:
+      replicas: 1
+      image: myregistry.io/advanced-api:dev-latest
+      ha:
+        replicas: 1
+        podDisruptionBudget:
+          enabled: false
+      scalability:
+        horizontalPodAutoscaler:
+          enabled: false
+        verticalPodAutoscaler:
+          enabled: false
+      spec:
+        namespace: development
+        ingress:
+          enabled: true
+          rules:
+            - host: api-dev.example.com
+              paths:
+                - path: /
+                  pathType: Prefix
+                  servicePort: 80
+          tls:
+            enabled: false
+        networkPolicy:
+          enabled: false
+        serviceMesh:
+          enabled: false
+      env:
+        - name: LOG_LEVEL
+          value: "debug"
+
+  - name: staging
+    overrides:
+      replicas: 3
+      image: myregistry.io/advanced-api:2.0.0-rc
+      ha:
+        replicas: 3
+        podDisruptionBudget:
+          minAvailable: 2
+      scalability:
+        horizontalPodAutoscaler:
+          minReplicas: 3
+          maxReplicas: 20
+      spec:
+        namespace: staging
+        ingress:
+          rules:
+            - host: api-staging.example.com
+              paths:
+                - path: /
+                  pathType: Prefix
+                  servicePort: 80
+      env:
+        - name: LOG_LEVEL
+          value: "info"
+
+  - name: prod
+    overrides:
+      image: myregistry.io/advanced-api:2.0.0
+      resources:
+        requests:
+          cpu: 1000m
+          memory: 1Gi
+        limits:
+          cpu: 4000m
+          memory: 4Gi
+      env:
+        - name: LOG_LEVEL
+          value: "warn"
