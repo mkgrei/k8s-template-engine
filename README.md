@@ -208,7 +208,7 @@ Now you'll get autocomplete, validation, and hover documentation for your micros
 
 ## MCP Server
 
-The template engine includes an MCP (Model Context Protocol) server for integration with LLMs and other tools.
+The template engine includes an MCP (Model Context Protocol) server built with FastMCP for integration with LLMs and other tools.
 
 ### Start MCP Server
 
@@ -224,21 +224,32 @@ k8s-template-mcp
 4. **export_json_schema**: Export JSON Schema
 5. **get_config_info**: Get detailed configuration information
 
-### Example MCP Client Usage
+### MCP Configuration
+
+Add to your MCP client configuration (e.g., Claude Desktop config):
+
+```json
+{
+  "mcpServers": {
+    "k8s-template-engine": {
+      "command": "k8s-template-mcp",
+      "description": "Kubernetes template engine for microservices"
+    }
+  }
+}
+```
+
+### Using with Claude Code or Other MCP Clients
+
+The FastMCP server automatically exposes all tools via the MCP protocol. Simply call the tools by name:
 
 ```python
-from mcp.client import Client
-
-async with Client("k8s-template-mcp") as client:
-    # Generate manifests
-    result = await client.call_tool(
-        "generate_k8s_manifests",
-        {
-            "config_path": "my-api.microservice.yaml",
-            "environment": "prod",
-            "output_dir": "./manifests/prod"
-        }
-    )
+# Example: Generate manifests
+generate_k8s_manifests(
+    config_path="my-api.microservice.yaml",
+    environment="prod",
+    output_dir="./manifests/prod"
+)
 ```
 
 ## Architecture
